@@ -90,6 +90,10 @@
         {
           "version": "26w46a",
           "type": "Pre-Release"
+        },
+        {
+          "version": "26w49a",
+          "type": "Pre-Release"
         }
       ]
     },
@@ -193,6 +197,10 @@
         },
         {
           "version": "26w46a",
+          "type": "Pre-Release"
+        },
+        {
+          "version": "26w49a",
           "type": "Pre-Release"
         }
       ]
