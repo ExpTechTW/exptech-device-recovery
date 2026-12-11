@@ -3,11 +3,13 @@
 Firmware 檢查與壓縮工具
 1. 檢查 firmware.bin 內容是否與資料夾型號一致
 2. 壓縮 .bin 為 .bin.zst（已存在則跳過）
+3. 把每個版本的 SHA-256 與 App 的 ELF SHA-256 寫進 firmware.json（燒錄工具用來驗檔、認裝置上的版本）
 """
 
 import os
 import sys
 import glob
+import hashlib
 import json
 
 try:
@@ -134,6 +136,30 @@ def check_consistency():
     return errors
 
 
+def update_hashes():
+    """補上 firmware.json 每個版本的雜湊，有變才寫檔。回傳改了幾個版本"""
+    with open(FIRMWARE_JSON, 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    changed = 0
+    for product in data.get('product', []):
+        for ver in product.get('versions', []):
+            folder = os.path.join(product['path'], ver['version'])
+            sha256, elf = {}, ''
+            for name in ('bootloader', 'partitions', 'firmware'):
+                with open(os.path.join(folder, name + '.bin'), 'rb') as f:
+                    content = f.read()
+                sha256[name] = hashlib.sha256(content).hexdigest()
+                if name == 'firmware':
+                    elf = content[0x20 + 144:0x20 + 176].hex()  # esp_app_desc_t.app_elf_sha256
+            if ver.get('sha256') != sha256 or ver.get('elf') != elf:
+                ver['elf'], ver['sha256'] = elf, sha256
+                changed += 1
+    if changed:
+        with open(FIRMWARE_JSON, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    return changed
+
+
 def main():
     # 一致性檢查
     consistency_errors = check_consistency()
@@ -190,6 +216,10 @@ def main():
     if errors_found:
         print("Some firmware files failed validation, not compressed.")
         sys.exit(1)
+
+    hashed = update_hashes()
+    if hashed:
+        print(f"Updated hashes of {hashed} versions in {FIRMWARE_JSON}.")
 
     if compressed_count == 0 and skipped > 0:
         print(f"All {skipped} files already compressed, nothing to do.")
