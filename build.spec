@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import sys
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 block_cipher = None
 
@@ -9,8 +9,9 @@ block_cipher = None
 esptool_datas = collect_data_files('esptool')
 esptool_hiddenimports = collect_submodules('esptool')
 
-# Collect metadata for packages that need it
-readchar_metadata = copy_metadata('readchar')
+# Textual loads its widgets lazily by name
+textual_datas = collect_data_files('textual')
+textual_hiddenimports = collect_submodules('textual.widgets') + collect_submodules('textual.drivers')
 
 # Collect certifi CA certificates
 certifi_datas = collect_data_files('certifi')
@@ -19,7 +20,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=esptool_datas + readchar_metadata + certifi_datas,
+    datas=esptool_datas + textual_datas + certifi_datas,
     hiddenimports=[
         'serial',
         'serial.tools',
@@ -32,9 +33,8 @@ a = Analysis(
         'esptool.loader',
         'esptool.targets',
         'esptool.util',
-        'readchar',
         'zstandard',
-    ] + esptool_hiddenimports,
+    ] + esptool_hiddenimports + textual_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
