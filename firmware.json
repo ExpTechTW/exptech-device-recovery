@@ -256,6 +256,16 @@
             "partitions": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
             "firmware": "65223ab82afed8b1c76f80bac2d1b0b5be720b29b9e457d4d02c17de1242494b"
           }
+        },
+        {
+          "version": "26w50d",
+          "type": "Pre-Release",
+          "elf": "e2d300bca6beabe0e0d550403fc7a9d8db7c4374c773c369b62b2b0054ed4c51",
+          "sha256": {
+            "bootloader": "3d19ed37567725d9f2a46bdc7e51a87423961c16ee99b9f0da4a60d6a8eb5f5c",
+            "partitions": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+            "firmware": "ccc28d426ea0b054797f84d9d43b37378a03d8983d38e84906f9c8e1c1e1c597"
+          }
         }
       ]
     },
@@ -543,6 +553,16 @@
             "bootloader": "3d19ed37567725d9f2a46bdc7e51a87423961c16ee99b9f0da4a60d6a8eb5f5c",
             "partitions": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
             "firmware": "12e865cc2718e2dcc21fdc28b8ba7f29b8444a861be8b8562f6d9acd3b3923d7"
+          }
+        },
+        {
+          "version": "26w50d",
+          "type": "Pre-Release",
+          "elf": "f3e50143786284dcea386ff4229aec921917853b52d9bac3fc75a67d6cc23575",
+          "sha256": {
+            "bootloader": "3d19ed37567725d9f2a46bdc7e51a87423961c16ee99b9f0da4a60d6a8eb5f5c",
+            "partitions": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7",
+            "firmware": "f2688f869ed76580c4709ebec06290d3bffe1ed7e187eb14e44e5eb03e2ead44"
           }
         }
       ]
