@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 import fake
@@ -150,7 +152,8 @@ def test_settings_backup_and_restore(rig, fw, tmp_path):
     s = rig(board)
     path = s.erase_settings()
     assert board.flash[0x9000:0x9004] == b'\xFF' * 4
-    assert path.stat().st_mode & 0o077 == 0  # 裡面有密碼，只有本人能讀
+    if os.name == 'posix':  # Windows 沒有這種權限位元，靠使用者資料夾的 ACL
+        assert path.stat().st_mode & 0o077 == 0  # 裡面有密碼，只有本人能讀
     assert s.backups() == [path]
     s.restore_settings(path)
     assert board.flash[0x9000:0x9004] == b'keys'
