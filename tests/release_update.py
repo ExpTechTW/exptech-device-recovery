@@ -14,6 +14,7 @@ from pathlib import Path
 import pyte
 
 COLUMNS, ROWS = 100, 30
+ATTEMPTS = 6  # GitHub 的 API 有快取，也會限制 CI 共用 IP 的次數
 
 
 class Terminal:
@@ -37,12 +38,16 @@ class Terminal:
         except (EOFError, OSError):
             pass
 
-    def wait(self, *words, seconds):
-        stop = time.monotonic() + seconds
-        while time.monotonic() < stop:
+    def updated(self, version, seconds=90):
+        """等到新版開好。一直停在等待裝置、沒有在更新，就不用再等"""
+        start = busy = time.monotonic()
+        while time.monotonic() < start + seconds and time.monotonic() < busy + 10:
             text = '\n'.join(self.screen.display).replace(' ', '')  # 中文字後面會多一格
-            if all(w in text for w in words):
+            waiting = '等待裝置' in text and '正在更新' not in text
+            if waiting and f'RECOVERY{version}' in text:
                 return True
+            if not waiting:
+                busy = time.monotonic()
             time.sleep(0.1)
         return False
 
@@ -50,9 +55,11 @@ class Terminal:
 def main(program, version):
     program = Path(program).resolve()
     print('更新前', subprocess.check_output([program, '--version'], text=True).strip())
-    for attempt in range(6):  # GitHub 的 API 有快取，也會限制 CI 共用 IP 的次數
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            time.sleep(20)
         terminal = Terminal(program)
-        done = terminal.wait(f'RECOVERY{version}', '等待裝置', seconds=60 if attempt else 90)
+        done = terminal.updated(version)
         print('\n'.join(line.rstrip() for line in terminal.screen.display if line.strip()), flush=True)
         terminal.process.write('q')
         stop = time.monotonic() + 20
@@ -63,10 +70,12 @@ def main(program, version):
             sys.exit('按 Q 沒有離開')
         if done:
             break
-        time.sleep(20)
+    else:  # 介面查不到新版時不會說原因，用指令問
+        reason = subprocess.run([program, 'update'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        sys.exit(f'介面沒有更新。update 指令說：{reason.stdout.decode("utf-8", "replace").strip()}')
     now = subprocess.check_output([program, '--version'], text=True).strip()
     print('更新後', now, '離開代碼', terminal.process.exitstatus)
-    if not done or now != version or terminal.process.exitstatus:
+    if now != version or terminal.process.exitstatus:
         sys.exit('沒有更新成功')
     left = [p.name for p in program.parent.iterdir() if p.name.startswith('.exptech-update-')]
     if left:
