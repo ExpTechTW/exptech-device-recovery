@@ -1,9 +1,9 @@
 bitarray==3.8.0
 bitstring==4.3.1
-certifi==2026.1.4
+certifi==2026.11.20
 cffi==2.0.0
 click==8.3.1
-cryptography==46.0.3
+cryptography==51.0.1
 esptool==5.1.0
 intelhex==2.3.0
 linkify-it-py==2.2.0
@@ -12,7 +12,7 @@ mdit-py-plugins==0.7.0
 mdurl==0.1.2
 platformdirs==4.14.10
 pycparser==2.23
-Pygments==2.19.2
+Pygments==2.21.1
 pyserial==3.5
 PyYAML==6.0.3
 reedsolo==1.7.0
