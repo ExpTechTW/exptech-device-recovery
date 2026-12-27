@@ -1,0 +1,77 @@
+"""發布後的檢查：打開上一版的執行檔，看它會不會自己更新成新版並重開。
+
+python tests/release_update.py <上一版的執行檔> <新版本>      需要 pyte，Windows 還要 pywinpty
+"""
+
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pyte
+
+COLUMNS, ROWS = 100, 30
+
+
+class Terminal:
+    """在虛擬終端機裡執行，隨時可以看畫面上有什麼"""
+
+    def __init__(self, program):
+        self.screen = pyte.Screen(COLUMNS, ROWS)
+        self.stream = pyte.Stream(self.screen)
+        if os.name == 'nt':
+            from winpty import PtyProcess
+        else:
+            from ptyprocess import PtyProcessUnicode as PtyProcess
+        self.process = PtyProcess.spawn([str(program)], dimensions=(ROWS, COLUMNS),
+                                        env=dict(os.environ, TERM='xterm-256color'))
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        try:
+            while True:
+                self.stream.feed(re.sub(r'\x1b\[[<>=][0-9;]*[a-zA-Z]', '', self.process.read(65536)))
+        except (EOFError, OSError):
+            pass
+
+    def wait(self, *words, seconds):
+        stop = time.monotonic() + seconds
+        while time.monotonic() < stop:
+            text = '\n'.join(self.screen.display).replace(' ', '')  # 中文字後面會多一格
+            if all(w in text for w in words):
+                return True
+            time.sleep(0.1)
+        return False
+
+
+def main(program, version):
+    program = Path(program).resolve()
+    print('更新前', subprocess.check_output([program, '--version'], text=True).strip())
+    for attempt in range(6):  # GitHub 的 API 有快取，也會限制 CI 共用 IP 的次數
+        terminal = Terminal(program)
+        done = terminal.wait(f'RECOVERY{version}', '等待裝置', seconds=60 if attempt else 90)
+        print('\n'.join(line.rstrip() for line in terminal.screen.display if line.strip()), flush=True)
+        terminal.process.write('q')
+        stop = time.monotonic() + 20
+        while terminal.process.isalive() and time.monotonic() < stop:
+            time.sleep(0.1)
+        if terminal.process.isalive():
+            terminal.process.terminate(force=True)
+            sys.exit('按 Q 沒有離開')
+        if done:
+            break
+        time.sleep(20)
+    now = subprocess.check_output([program, '--version'], text=True).strip()
+    print('更新後', now, '離開代碼', terminal.process.exitstatus)
+    if not done or now != version or terminal.process.exitstatus:
+        sys.exit('沒有更新成功')
+    left = [p.name for p in program.parent.iterdir() if p.name.startswith('.exptech-update-')]
+    if left:
+        sys.exit(f'留下暫存檔：{left}')
+
+
+if __name__ == '__main__':
+    main(*sys.argv[1:])

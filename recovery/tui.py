@@ -1,5 +1,6 @@
 """全螢幕介面。每個步驟一個 Screen；碰序列埠的事都在背景執行緒跑。"""
 
+import sys
 import time
 from pathlib import Path
 
@@ -12,10 +13,12 @@ from textual.screen import ModalScreen, Screen
 from textual.theme import Theme
 from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
+from textual.worker import get_current_worker
 
-from . import MODELS, VERSION, catalog, device, image, model_name
+from . import MODELS, VERSION, catalog, device, image, model_name, update
 from .catalog import CatalogError
 from .device import DeviceError
+from .update import UpdateError
 
 GREEN, AMBER, RED, BLUE, TEXT, DIM, LINE = \
     '#3ddc84', '#ffb84d', '#ff6b6b', '#6cb6ff', '#e6edf3', '#8494a5', '#2b3745'
@@ -193,6 +196,49 @@ class Choose(Dialog):
         self.dismiss(event.option.id)
 
 
+class Updating(Dialog):
+    """下載新版工具。成功就結束介面，由 run() 換掉執行檔再重開；失敗就關掉，回傳原因"""
+
+    def __init__(self, new):
+        super().__init__(f'工具有新版，正在更新到 {new.version}', '下載中', GREEN)
+        self.new = new
+
+    def controls(self):
+        yield Static(Text('完成後會自動重開   Esc 這次先不更新', DIM), id='dialog-hint')
+
+    def on_mount(self):
+        self.fetch()
+
+    def say(self, text):
+        self.query_one('#dialog-text', Static).update(text)
+
+    @work(thread=True)
+    def fetch(self):
+        worker, last = get_current_worker(), [0.0]
+
+        def ui(fn, *args):
+            if not worker.is_cancelled:
+                self.app.call_from_thread(fn, *args)
+
+        def progress(done, total):
+            if worker.is_cancelled:
+                raise UpdateError('已取消')
+            if done >= self.new.size:
+                ui(self.say, Text('檢查新版能不能執行', TEXT))
+            elif time.monotonic() - last[0] > 0.1:
+                last[0] = time.monotonic()
+                ui(self.say, Text.assemble(bar(done / self.new.size, 40), (f'  {done / self.new.size:4.0%}', GREEN)))
+        try:
+            path = update.download(self.new, progress)
+        except UpdateError as e:
+            ui(self.dismiss, str(e))
+        else:
+            if worker.is_cancelled:
+                update.discard(path)
+            else:
+                ui(self.app.exit, path)
+
+
 # ---------------------------------------------------------------- 1 連接
 
 
@@ -225,7 +271,7 @@ class ConnectScreen(Base):
             self.ui(self.show, found)
 
     def show(self, ports):
-        if self.connecting:
+        if self.connecting or self.app.checking or self.app.updating or self.app.start_update():
             return
         here = {p.device for p in ports}
         if not self.skip <= here:
@@ -247,8 +293,8 @@ class ConnectScreen(Base):
     def animate(self):
         self.tick += 1
         spin = SPIN[self.tick % len(SPIN)]
-        if self.connecting:
-            rows = [[(f'{spin} ', GREEN), (self.stage, f'bold {TEXT}')]]
+        if self.connecting or self.app.checking:
+            rows = [[(f'{spin} ', GREEN), (self.stage if self.connecting else '檢查工具有沒有新版', f'bold {TEXT}')]]
         elif self.error:
             rows = [[('✗ ', RED), (str(self.error), f'bold {RED}')]]
             if getattr(self.error, 'hint', ''):
@@ -269,7 +315,7 @@ class ConnectScreen(Base):
         self.query_one('#status', Static).update(text)
 
     def action_retry(self):
-        if not self.connecting and self.ports:
+        if not self.connecting and not self.app.updating and self.ports:
             menu = self.query_one('#ports', Menu)
             pick = self.ports[menu.highlighted or 0] if menu.display else self.ports[0]
             self.connect(pick.device)
@@ -817,11 +863,14 @@ class RecoveryApp(App):
     #dialog-text {{ margin: 1 0; }}
     '''
 
-    def __init__(self, source=None, session_factory=device.Session, list_ports=device.list_ports):
+    def __init__(self, source=None, session_factory=device.Session, list_ports=device.list_ports, update_error=''):
         super().__init__()
         self.source, self.session_factory, self.list_ports = source, session_factory, list_ports
         self.session = self.catalog = self.manual_model = None
         self.catalog_error, self.busy = '', False
+        self.update_error = update_error  # 剛才更新失敗的原因；有的話這次就不再試
+        self.checking = bool(update.program()) and not update_error  # 檢查完才連裝置，免得連到一半要重開
+        self.newer, self.updating = None, False
 
     @property
     def model(self):
@@ -831,6 +880,37 @@ class RecoveryApp(App):
         self.register_theme(THEME)
         self.theme = 'recovery'
         self.push_screen(ConnectScreen())
+        if self.checking:
+            self.set_timer(3, self.checked)  # 網路慢就先讓人用，晚到的結果等這台燒完再更新
+            self.check_update()
+        elif self.update_error:
+            self.updated(self.update_error)
+
+    @work(thread=True)
+    def check_update(self):
+        worker, newer = get_current_worker(), None
+        try:
+            newer = update.check(timeout=5)
+        except UpdateError:
+            pass  # 沒網路也要能燒錄，不用吵使用者
+        if not worker.is_cancelled:
+            self.call_from_thread(self.checked, newer)
+
+    def checked(self, newer=None):
+        self.checking, self.newer = False, newer or self.newer
+
+    def start_update(self):
+        """有新版就開始更新，回傳有沒有開始。只在等待裝置時呼叫，不會打斷燒錄"""
+        if not self.newer or not update.alone():
+            return False
+        new, self.newer, self.updating = self.newer, None, True  # 失敗了就先用現在的版本，下次打開再試
+        self.push_screen(Updating(new), self.updated)
+        return True
+
+    def updated(self, error):
+        self.updating = False
+        if error:
+            self.notify(f'{error}\n先用目前的版本。', title='工具更新失敗', severity='warning', timeout=10)
 
     def load_catalog(self):
         if self.catalog and not self.catalog.offline:
@@ -864,9 +944,19 @@ class RecoveryApp(App):
 
 
 def run(source=None):
-    app = RecoveryApp(source)
-    try:
-        app.run()
-    finally:
-        if app.session:  # 介面當掉時也不要把裝置留在下載模式
-            app.session.close(reset=True)
+    error = ''
+    while True:
+        app = RecoveryApp(source, update_error=error)
+        try:
+            new = app.run()
+        finally:
+            if app.session:  # 介面當掉時也不要把裝置留在下載模式
+                app.session.close(reset=True)
+        if not new:
+            return
+        try:
+            update.apply(new)
+        except UpdateError as e:
+            error = str(e)  # 換不掉就用原本的版本再開一次
+        else:
+            update.restart(sys.argv[1:])

@@ -44,6 +44,17 @@ jobs:
       - name: Build executable
         run: pyinstaller build.spec --clean --noconfirm
 
+      # 自我更新會比對 --version，跟 tag 不一樣的話所有人都更新不了
+      - name: Check executable
+        shell: bash
+        run: |
+          version=$("dist/${{ matrix.artifact }}" --version | tr -d '\r')
+          echo "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::VERSION is $version but the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -73,3 +84,42 @@ jobs:
         with:
           files: release/*
           generate_release_notes: true
+
+  # 用上一版的正式檔真的更新一次。這裡失敗代表使用者也會更新失敗，要馬上處理
+  verify-update:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: exptech-device-recovery-linux
+          - os: windows-latest
+            asset: exptech-device-recovery-windows.exe
+          - os: macos-latest
+            asset: exptech-device-recovery-macos
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Update from the previous release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONUTF8: '1'
+        run: |
+          old=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName' | tr -d '\r' | grep -vxF "$GITHUB_REF_NAME" | sort -V | tail -n 1)
+          case "$old" in 1.[0-3].*) echo "$old cannot update itself"; exit 0 ;; esac
+          pip install pyte ptyprocess ${{ runner.os == 'Windows' && 'pywinpty' || '' }}
+          mkdir tool
+          gh release download "$old" --pattern '${{ matrix.asset }}' --dir tool
+          chmod +x 'tool/${{ matrix.asset }}'
+          python tests/release_update.py 'tool/${{ matrix.asset }}' "$GITHUB_REF_NAME"

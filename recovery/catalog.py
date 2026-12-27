@@ -116,7 +116,7 @@ class Catalog:
                 return check(cached.read_bytes())
             except (image.ImageError, zstandard.ZstdError):
                 cached.unlink(missing_ok=True)
-        packed = _get(f'{self.base}/{rel}', lambda d, t: progress(d, t, name))
+        packed = http_get(f'{self.base}/{rel}', lambda d, t: progress(d, t, name))
         try:
             data = check(packed)
         except zstandard.ZstdError as e:
@@ -141,21 +141,21 @@ def _save(path, data):
         pass
 
 
-def _get(url, progress=lambda done, total: None):
+def http_get(url, progress=lambda done, total: None, limit=MAX_FILE, timeout=20):
     req = urllib.request.Request(url, headers={'User-Agent': f'exptech-device-recovery/{VERSION}'})
     try:
-        with urllib.request.urlopen(req, timeout=20,
+        with urllib.request.urlopen(req, timeout=timeout,
                                     context=ssl.create_default_context(cafile=certifi.where())) as resp:
             total, data = int(resp.headers.get('Content-Length') or 0), bytearray()
             while chunk := resp.read(32768):
                 data += chunk
-                if len(data) > MAX_FILE:
+                if len(data) > limit:
                     raise CatalogError('下載的檔案大小不合理')
                 progress(len(data), total)
     except urllib.error.HTTPError as e:
         raise CatalogError(f'伺服器回 {e.code}：{url}') from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise CatalogError(f'連不上韌體伺服器：{getattr(e, "reason", e)}') from e
+        raise CatalogError(f'連不上伺服器：{getattr(e, "reason", e)}') from e
     return bytes(data)
 
 
@@ -165,7 +165,7 @@ def load(source=None):
         return Catalog(json.loads((Path(source) / 'firmware.json').read_text('utf-8')), str(source))
     cached = cache_dir() / 'firmware.json'
     try:
-        raw = _get(f'{REMOTE}/firmware.json')
+        raw = http_get(f'{REMOTE}/firmware.json')
         catalog = Catalog(json.loads(raw), REMOTE)
         _save(cached, raw)
         return catalog

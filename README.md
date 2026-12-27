@@ -35,6 +35,17 @@ chmod +x ./exptech-device-recovery-linux
 ./exptech-device-recovery-linux
 ```
 
+## 更新工具
+
+1.9.0 起，打開程式時會自動檢查，有新版就下載、換掉自己再重開，不用操作。按 `Esc` 可以這次先不更新。
+
+- 只在等待裝置時更新，不會打斷燒錄。還有別的視窗開著時先不更新。
+- 新版會先比對 SHA-256 並試跑一次，通過才換；失敗就繼續用原本的版本，下次打開再試。
+- 沒有網路，或沒有權限寫入工具所在的資料夾時，照常使用目前的版本。
+- 命令列的 `flash`、`probe` 不會自動更新，要更新請跑 `exptech-device-recovery update`。
+
+1.3.0 以前的版本不會自己更新，要手動下載一次。
+
 ## 怎麼用
 
 用 USB 線把地震儀接上電腦，打開程式就會自動開始：
@@ -73,6 +84,7 @@ exptech-device-recovery flash              # 燒最新的正式版
 exptech-device-recovery flash --fw 26w49a  # 指定版本；latest 是最新版
 exptech-device-recovery flash --dry-run    # 只檢查，不寫入
 exptech-device-recovery list               # 列出版本
+exptech-device-recovery update             # 把工具更新到最新版
 ```
 
 結束代碼：0 成功、1 失敗、2 檢查沒通過（沒有動到裝置）、3 寫好了但無法確認。
@@ -103,6 +115,15 @@ python check.py
 ```
 
 它會檢查型號、壓縮檔案，並把 SHA-256 寫進 `firmware.json`（燒錄工具用來驗檔、認出裝置上裝的是哪一版）。
+
+## 發布新版工具
+
+1. 改 `recovery/__init__.py` 的 `VERSION`，合進 main。
+2. 推同名的 tag：`git tag -a 2.1.0 -m "2.1.0" && git push origin 2.1.0`
+
+CI 會測試、打包三個平台並發布成 Latest，使用者的工具就會看到新版。tag 和 `VERSION` 不一樣時 CI 會擋下來。
+
+發布後 `verify-update` 會在三個平台打開上一版，確認它真的更新成新版。這一步失敗代表使用者也會更新失敗。
 
 ## 從原始碼打包
 

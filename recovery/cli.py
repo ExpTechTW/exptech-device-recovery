@@ -8,9 +8,10 @@ from rich.console import Console
 from rich.progress import BarColumn, Progress, TextColumn
 from rich.text import Text
 
-from . import MODELS, VERSION, catalog, device, image, model_name
+from . import MODELS, VERSION, catalog, device, image, model_name, update
 from .catalog import CatalogError
 from .device import DeviceError
+from .update import UpdateError
 
 OK, FAILED, BLOCKED, UNSURE = 0, 1, 2, 3
 MARK = {'ok': ('✓', 'green'), 'warn': ('!', 'yellow'), 'fail': ('✗', 'red')}
@@ -38,19 +39,22 @@ def _parser():
     q.add_argument('--dry-run', action='store_true', help='做完檢查就停，不寫入')
 
     sub.add_parser('list', help='列出可以燒的版本')
+    sub.add_parser('update', help='把這個工具更新到最新版')
     return p
 
 
 def main(argv=None):
     args = _parser().parse_args(argv)
+    update.clean()
+    update.hold()
     if not args.command:
         from . import tui
         tui.run(args.catalog)
         return OK
     out = Console(highlight=False)
     try:
-        return {'probe': _probe, 'flash': _flash, 'list': _list}[args.command](args, out)
-    except (DeviceError, CatalogError, image.ImageError) as e:
+        return {'probe': _probe, 'flash': _flash, 'list': _list, 'update': _update}[args.command](args, out)
+    except (DeviceError, CatalogError, UpdateError, image.ImageError) as e:
         out.print(f'✗ {e}', style='red', markup=False)
         if getattr(e, 'hint', ''):
             out.print(f'  {e.hint}', markup=False)
@@ -162,6 +166,21 @@ def _list(args, out):
         out.print(Text(model_name(model), 'bold'))
         for r in cat.of(model):
             out.print(f'  {r.version}  {"正式版" if r.stable else "測試版"}')
+    return OK
+
+
+def _update(args, out):
+    if not update.program():
+        raise UpdateError('從原始碼執行時請用 git pull 更新')
+    new = update.check()
+    if not new:
+        out.print(f'{VERSION} 已經是最新版')
+        return OK
+    with Progress(TextColumn('{task.description}'), BarColumn(), TextColumn('{task.percentage:.0f}%'), console=out) as bars:
+        task = bars.add_task(f'下載 {new.version}', total=new.size)
+        path = update.download(new, lambda done, total: bars.update(task, completed=done))
+    update.apply(path)
+    print(f'已從 {VERSION} 更新到 {new.version}')  # 執行檔已經換掉，不能再用會 import 東西的 rich
     return OK
 
 
