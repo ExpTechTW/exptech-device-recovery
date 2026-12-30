@@ -38,13 +38,12 @@ def exe(monkeypatch, tmp_path, tmp_path_factory):
 @pytest.fixture
 def github(monkeypatch):
     """github(版本) → 之後 http_get 都回這個版本的 release"""
-    def set_(version='9.0.0', digest=f'sha256:{SHA}', data=NEW, names=tuple(update.ASSETS.values())):
-        release = {'tag_name': version, 'assets': [
-            {'name': n, 'size': len(data), 'digest': digest, 'browser_download_url': f'https://x/{n}'} for n in names]}
+    def set_(version='9.0.0', sha256=SHA, data=NEW, names=tuple(update.ASSETS.values())):
+        latest = {'version': version, 'files': {n: {'size': len(data), 'sha256': sha256} for n in names}}
 
         def get(url, progress=lambda done, total: None, **_):
-            if url == update.API:
-                return json.dumps(release).encode()
+            if url == update.LATEST:
+                return json.dumps(latest).encode()
             progress(len(data), len(data))
             return data
         monkeypatch.setattr(update, 'http_get', get)
@@ -76,12 +75,20 @@ def test_only_newer_versions(monkeypatch, github, current, latest, newer):
 
 
 def test_picks_the_file_for_this_platform(github):
-    assert update.check().url.endswith(update.ASSETS[sys.platform])
+    assert update.check().url == f'{update.SITE}/download/9.0.0/{update.ASSETS[sys.platform]}'
 
 
-@pytest.mark.parametrize('change', [{'digest': None}, {'digest': 'md5:00'}, {'names': ()}])
-def test_release_without_file_or_hash_is_refused(github, change):
-    github(**change)
+def test_release_without_this_platform(github):
+    github(names=())
+    with pytest.raises(update.UpdateError, match='平台'):
+        update.check()
+
+
+@pytest.mark.parametrize('answer', [b'', b'<html>', b'[]', b'{}', b'{"version": "9.0.0"}', b'{"version": 9, "files": {}}',
+                                    json.dumps({'version': '9.0.0', 'files': dict.fromkeys(
+                                        update.ASSETS.values(), {'size': 1})}).encode()])
+def test_strange_answer(monkeypatch, answer):
+    monkeypatch.setattr(update, 'http_get', lambda *a, **k: answer)
     with pytest.raises(update.UpdateError):
         update.check()
 
@@ -103,7 +110,7 @@ def test_replaces_itself(exe, github, runs):
 
 
 def test_corrupt_download_is_refused(exe, github, runs):
-    github(digest='sha256:' + '0' * 64)
+    github(sha256='0' * 64)
     with pytest.raises(update.UpdateError, match='損毀'):
         update.download(update.check())
     assert exe.read_bytes() == b'old program' and files(exe) == [exe.name]
@@ -236,7 +243,7 @@ def test_tui_can_skip(drive, fw, exe, github, runs, monkeypatch):  # noqa: F811
     real = update.http_get
 
     def slow(url, progress=lambda done, total: None, **k):
-        for _ in range(500 if url != update.API else 0):
+        for _ in range(500 if url != update.LATEST else 0):
             time.sleep(0.02)
             progress(1, len(NEW))
         return real(url, progress, **k)

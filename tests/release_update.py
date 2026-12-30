@@ -14,7 +14,7 @@ from pathlib import Path
 import pyte
 
 COLUMNS, ROWS = 100, 30
-ATTEMPTS = 6  # GitHub 的 API 有快取，也會限制 CI 共用 IP 的次數
+ATTEMPTS = 6  # 剛發布時可能還查到舊的；2.0.2 以前用 GitHub 的 API，還會撞到 CI 共用 IP 的次數限制
 
 
 class Terminal:

@@ -26,8 +26,9 @@ else:
     import fcntl
 
 REPO = 'ExpTechTW/exptech-device-recovery'
-API = f'https://api.github.com/repos/{REPO}/releases/latest'
-PAGE = f'https://github.com/{REPO}/releases/latest'
+SITE = f'https://github.com/{REPO}/releases'
+PAGE = f'{SITE}/latest'
+LATEST = f'{SITE}/latest/download/update.json'  # CI 發布時產生。不用 GitHub 的 API，它每個 IP 每小時只能查 60 次
 ASSETS = {'win32': 'exptech-device-recovery-windows.exe',
           'darwin': 'exptech-device-recovery-macos',
           'linux': 'exptech-device-recovery-linux'}
@@ -110,21 +111,19 @@ def alone():
 def check(timeout=20):
     """有比現在新的版本就回傳 Update，沒有就是 None"""
     try:
-        release = json.loads(http_get(API, timeout=timeout))
-        version = release['tag_name']
+        latest = json.loads(http_get(LATEST, timeout=timeout))
+        version = latest['version']
         if version_key(version) <= version_key(VERSION):
             return None
-        asset = next((a for a in release['assets'] if a['name'] == ASSETS.get(sys.platform)), None)
-        if not asset:
+        name = ASSETS.get(sys.platform)
+        if name not in latest['files']:
             raise UpdateError(f'{version} 沒有這個平台的檔案')
-        kind, _, digest = (asset.get('digest') or '').partition(':')
-        if kind != 'sha256' or not digest:
-            raise UpdateError(f'{version} 沒有 SHA-256，無法確認檔案正確')
-        return Update(version, asset['browser_download_url'], digest.lower(), asset['size'])
+        file = latest['files'][name]
+        return Update(version, f'{SITE}/download/{version}/{name}', file['sha256'], file['size'])
     except CatalogError as e:
         raise UpdateError(str(e)) from e
     except (ValueError, KeyError, TypeError) as e:
-        raise UpdateError('看不懂 GitHub 回傳的版本資訊') from e
+        raise UpdateError('看不懂新版的資訊') from e
 
 
 def download(new, progress=lambda done, total: None):

@@ -124,7 +124,7 @@ python check.py
 1. 改 `recovery/__init__.py` 的 `VERSION`，合進 main。
 2. 推同名的 tag：`git tag -a 2.1.0 -m "2.1.0" && git push origin 2.1.0`
 
-CI 會測試、打包三個平台並發布成 Latest，使用者的工具就會看到新版。tag 和 `VERSION` 不一樣時 CI 會擋下來。
+CI 會測試、打包三個平台並發布成 Latest，另外附上 `update.json`（版本與每個檔案的 SHA-256），使用者的工具靠它看到新版。tag 和 `VERSION` 不一樣時 CI 會擋下來。
 
 發布後 `verify-update` 會在三個平台打開上一版，確認它真的更新成新版。這一步失敗代表使用者也會更新失敗。
 

@@ -79,6 +79,16 @@ jobs:
           cp artifacts/exptech-device-recovery-windows/exptech-device-recovery.exe release/exptech-device-recovery-windows.exe
           cp artifacts/exptech-device-recovery-macos/exptech-device-recovery release/exptech-device-recovery-macos
 
+      # 工具靠這個檔案查新版與驗檔
+      - name: Write update.json
+        working-directory: release
+        run: |
+          for f in *; do
+            jq -n --arg name "$f" --arg sha256 "$(sha256sum "$f" | cut -d ' ' -f 1)" --argjson size "$(stat -c %s "$f")" '{($name): {$size, $sha256}}'
+          done | jq -s --arg version "$GITHUB_REF_NAME" '{$version, files: add}' > "$RUNNER_TEMP/update.json"
+          mv "$RUNNER_TEMP/update.json" .
+          cat update.json
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
