@@ -3,7 +3,8 @@ import os
 import pytest
 
 import fake
-from recovery import device, image
+from conftest import ROOT
+from recovery import catalog, device, image
 
 
 @pytest.fixture
@@ -168,3 +169,14 @@ def test_too_big_is_blocked(rig, fw):
     big = image.AppImage(f.app.data + b'\0' * 1_000_000, f.app.desc, f.app.model)
     plan = rig(fake.Board().load(f)).plan(type(f)(f.model, 'x', big, f.bootloader, f.partitions))
     assert plan.blocked
+
+
+def test_old_firmware_is_still_recognised(monkeypatch, fw):
+    """清單只有最新版，但 OLED 壞掉的 ES-Pro 裝著舊版時，不能當成 ES-Net 直接燒下去"""
+    published = catalog.load(ROOT)
+    fake.install(monkeypatch, fake.Board(fake.net()).load(fw('es-pro', '26w46a')))
+    monkeypatch.setattr(device.os.path, 'exists', lambda p: True)
+    s = device.Session('/dev/fake')
+    s.open(), s.probe(), s.read_state(published)
+    assert s.state.active.title == 'ES-Pro 26w46a' and s.state.installed_model == 'es-pro'
+    assert s.plan(published.fetch(published.newest('es-net', stable=True))).warned

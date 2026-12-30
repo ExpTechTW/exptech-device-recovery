@@ -8,9 +8,10 @@ from recovery import device, tui
 
 
 @pytest.fixture
-def drive(monkeypatch, tmp_path):
+def drive(monkeypatch, tmp_path, cat):
     """開 TUI 跑一段操作。steps(pilot, app, wait)"""
     monkeypatch.setattr(device, 'backup_dir', lambda: tmp_path)
+    monkeypatch.setattr(tui.catalog, 'load', lambda source: cat)
 
     def go(board, steps, ports=None, size=(100, 30)):
         plugged = fake.install(monkeypatch, board)

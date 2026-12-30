@@ -1,4 +1,7 @@
-"""韌體清單與下載。清單是 repo 裡的 firmware.json，檔案是 firmware/ 底下的 .bin.zst。"""
+"""韌體清單與下載。清單是 repo 裡的 firmware.json，檔案是 firmware/ 底下的 .bin.zst。
+
+清單只有要給人燒的版本。裝置上可能是更舊的，靠 firmware/known.json 認出來。
+"""
 
 import hashlib
 import json
@@ -18,6 +21,7 @@ import zstandard
 from . import VERSION, image, model_name
 
 REMOTE = 'https://raw.githubusercontent.com/ExpTechTW/exptech-device-recovery/refs/heads/main'
+KNOWN = 'firmware/known.json'
 FILES = ('bootloader', 'partitions', 'firmware')
 MAX_FILE = 4 * 1024 * 1024  # 整顆 flash 就 4 MB，解壓縮超過就是壞檔
 
@@ -63,7 +67,7 @@ class Firmware:
 
 
 class Catalog:
-    def __init__(self, data, base, offline=False):
+    def __init__(self, data, base, offline=False, known=None):
         self.base, self.offline = base, offline
         self.releases = []
         for product in data.get('product', []):
@@ -73,6 +77,8 @@ class Catalog:
                     continue  # 路徑只能在同一個來源底下
                 self.releases.append(Release(product['model'], v['version'], v.get('type', ''), path,
                                              v.get('elf', ''), v.get('sha256', {})))
+        self.known = [Release(model, version, '', '', elf)  # 只用來認裝置，不能燒
+                      for model, versions in (known or {}).items() for version, elf in versions.items()]
 
     def of(self, model):
         """某個型號的版本，新的在前"""
@@ -82,7 +88,7 @@ class Catalog:
         return next((r for r in self.of(model) if r.stable or not stable), None)
 
     def by_elf(self, elf):
-        return next((r for r in self.releases if r.elf and r.elf == elf), None) if elf else None
+        return next((r for r in self.releases + self.known if r.elf and r.elf == elf), None) if elf else None
 
     def fetch(self, release, progress=lambda done, total, what: None):
         """下載、解壓縮、檢查。快取的檔案壞掉會自動重抓一次"""
@@ -159,19 +165,39 @@ def http_get(url, progress=lambda done, total: None, limit=MAX_FILE, timeout=20)
     return bytes(data)
 
 
+def _known(source=None, offline=False):
+    """所有版本的 ELF SHA-256。拿不到就用上次的，都沒有也能燒，只是認不出裝置上的舊版本"""
+    cached = cache_dir() / 'known.json'
+    try:
+        if source:
+            return json.loads((Path(source) / KNOWN).read_text('utf-8'))
+        if not offline:
+            raw = http_get(f'{REMOTE}/{KNOWN}')
+            known = json.loads(raw)
+            _save(cached, raw)
+            return known
+    except (CatalogError, OSError, ValueError):
+        pass
+    try:
+        return json.loads(cached.read_bytes())
+    except (OSError, ValueError):
+        return {}
+
+
 def load(source=None):
     """source：本機 repo 的路徑；不給就從 GitHub 抓，沒網路時用上次的清單"""
     if source:
-        return Catalog(json.loads((Path(source) / 'firmware.json').read_text('utf-8')), str(source))
+        return Catalog(json.loads((Path(source) / 'firmware.json').read_text('utf-8')), str(source),
+                       known=_known(source))
     cached = cache_dir() / 'firmware.json'
     try:
         raw = http_get(f'{REMOTE}/firmware.json')
-        catalog = Catalog(json.loads(raw), REMOTE)
+        catalog = Catalog(json.loads(raw), REMOTE, known=_known())
         _save(cached, raw)
         return catalog
     except (CatalogError, ValueError) as e:
         try:
-            return Catalog(json.loads(cached.read_bytes()), REMOTE, offline=True)
+            return Catalog(json.loads(cached.read_bytes()), REMOTE, offline=True, known=_known(offline=True))
         except (OSError, ValueError):
             raise e if isinstance(e, CatalogError) else CatalogError('韌體清單的格式不對') from e
 

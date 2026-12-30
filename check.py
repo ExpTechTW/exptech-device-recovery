@@ -3,7 +3,8 @@
 Firmware 檢查與壓縮工具
 1. 檢查 firmware.bin 內容是否與資料夾型號一致
 2. 壓縮 .bin 為 .bin.zst（已存在則跳過）
-3. 把每個版本的 SHA-256 與 App 的 ELF SHA-256 寫進 firmware.json（燒錄工具用來驗檔、認裝置上的版本）
+3. 把 SHA-256 與 App 的 ELF SHA-256 寫進 firmware.json（燒錄工具用來驗檔）
+4. 把所有資料夾的 ELF SHA-256 寫進 firmware/known.json（燒錄工具用來認裝置上的舊版本）
 """
 
 import os
@@ -20,6 +21,7 @@ except ImportError:
 
 FIRMWARE_DIR = 'firmware'
 FIRMWARE_JSON = 'firmware.json'
+KNOWN_JSON = 'firmware/known.json'
 COMPRESSION_LEVEL = 22
 
 # firmware.bin 檢查規則
@@ -120,20 +122,44 @@ def check_consistency():
         elif not os.path.isfile(firmware_bin):
             errors.append(f"firmware.json 有記錄但 firmware.bin 不存在: {firmware_bin}")
 
-    # 掃描實際存在的資料夾 + firmware.bin，檢查是否在 firmware.json 中有記錄
+    # firmware.json 只列要給人燒的版本，舊資料夾可以不在上面；但比清單還新的資料夾一定是忘了加
     for product in data.get('product', []):
         path = product['path']
         if not os.path.isdir(path):
             continue
+        newest = max((ver['version'] for ver in product.get('versions', [])), default='')
         for version_dir in sorted(os.listdir(path)):
             version_path = os.path.join(path, version_dir)
             if not os.path.isdir(version_path):
                 continue
             firmware_bin = os.path.join(version_path, 'firmware.bin')
-            if os.path.isfile(firmware_bin) and version_path not in json_entries:
-                errors.append(f"資料夾存在但 firmware.json 未記錄: {version_path}")
+            if os.path.isfile(firmware_bin) and version_dir > newest:
+                errors.append(f"比 firmware.json 的版本新，但沒有記錄: {version_path}")
 
     return errors
+
+
+def read_elf(content):
+    """App 的 ELF SHA-256（esp_app_desc_t.app_elf_sha256）"""
+    return content[0x20 + 144:0x20 + 176].hex()
+
+
+def update_known(products):
+    """列出每個型號所有版本的 ELF SHA-256，有變才寫檔"""
+    known = {}
+    for product in products:
+        versions = known[product['model']] = {}
+        for path in sorted(glob.glob(os.path.join(product['path'], '*', 'firmware.bin'))):
+            with open(path, 'rb') as f:
+                versions[get_version_from_path(path)] = read_elf(f.read(0x120))
+    text = json.dumps(known, indent=2, ensure_ascii=False) + '\n'
+    if os.path.isfile(KNOWN_JSON):
+        with open(KNOWN_JSON, 'r', encoding='utf-8') as f:
+            if f.read() == text:
+                return False
+    with open(KNOWN_JSON, 'w', encoding='utf-8') as f:
+        f.write(text)
+    return True
 
 
 def update_hashes():
@@ -150,7 +176,7 @@ def update_hashes():
                     content = f.read()
                 sha256[name] = hashlib.sha256(content).hexdigest()
                 if name == 'firmware':
-                    elf = content[0x20 + 144:0x20 + 176].hex()  # esp_app_desc_t.app_elf_sha256
+                    elf = read_elf(content)
             if ver.get('sha256') != sha256 or ver.get('elf') != elf:
                 ver['elf'], ver['sha256'] = elf, sha256
                 changed += 1
@@ -216,6 +242,10 @@ def main():
     if errors_found:
         print("Some firmware files failed validation, not compressed.")
         sys.exit(1)
+
+    with open(FIRMWARE_JSON, 'r', encoding='utf-8') as f:
+        if update_known(json.load(f).get('product', [])):
+            print(f"Updated {KNOWN_JSON}.")
 
     hashed = update_hashes()
     if hashed:
