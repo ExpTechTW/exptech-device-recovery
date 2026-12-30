@@ -81,7 +81,7 @@ OLED 故障的 ES-Pro 看起來會像 ES-Net。這時如果裡面裝的是 ES-Pr
 ```bash
 exptech-device-recovery probe              # 只認裝置（--json 給程式讀）
 exptech-device-recovery flash              # 燒最新的正式版
-exptech-device-recovery flash --fw 26w49a  # 指定版本；latest 是最新版
+exptech-device-recovery flash --fw 26w52a  # 指定版本；latest 是最新版
 exptech-device-recovery flash --dry-run    # 只檢查，不寫入
 exptech-device-recovery list               # 列出版本
 exptech-device-recovery update             # 把工具更新到最新版
@@ -108,13 +108,16 @@ pytest
 
 ## 發布新韌體
 
-把 `bootloader.bin`、`partitions.bin`、`firmware.bin` 放進 `firmware/es/<型號>/<版本>/`，在 `firmware.json` 加上版本，然後跑：
+把 `bootloader.bin`、`partitions.bin`、`firmware.bin` 放進 `firmware/es/<型號>/<版本>/`，把 `firmware.json` 裡該型號的版本換成新的，然後跑：
 
 ```bash
 python check.py
 ```
 
-它會檢查型號、壓縮檔案，並把 SHA-256 寫進 `firmware.json`（燒錄工具用來驗檔、認出裝置上裝的是哪一版）。
+它會檢查型號、壓縮檔案，並更新兩份清單：
+
+- `firmware.json`：可以燒的版本，只留最新的一版；SHA-256 用來驗檔。
+- `firmware/known.json`：`firmware/` 裡所有版本的識別碼，用來認出裝置上裝的是哪個型號、哪一版。舊資料夾要留著，刪掉就認不出那個版本，也擋不住燒錯型號。
 
 ## 發布新版工具
 

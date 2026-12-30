@@ -2,10 +2,20 @@ import struct
 
 import pytest
 
-from recovery import catalog, image
+from conftest import ROOT
+from recovery import MODELS, catalog, image
 
 
-def test_every_published_release_is_valid(cat):
+def test_published_list_is_one_stable_version_per_model():
+    real = catalog.load(ROOT)
+    assert sorted(r.model for r in real.releases) == sorted(MODELS)
+    for r in real.releases:
+        assert r.stable and set(r.sha256) == set(catalog.FILES)
+        assert real.fetch(r).app.desc.elf_sha == r.elf
+        assert r.version == max(k.version for k in real.known if k.model == r.model)
+
+
+def test_every_known_version_is_valid(cat):
     assert len(cat.releases) > 40
     for r in cat.releases:
         f = cat.fetch(r)
